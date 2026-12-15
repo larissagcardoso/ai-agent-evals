@@ -1,0 +1,61 @@
+"""CLI: run the live evals against the Claude API.
+
+    python -m evals.run                 # all cases, 5 samples each
+    python -m evals.run --samples 10 --case damage-complaint
+    python -m evals.run --calibrate     # check the judge first
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from booking_agent import ClaudeClient  # noqa: E402
+
+from .runner import calibrate_judge, eval_case, load_yaml, render_markdown  # noqa: E402
+
+MIN_JUDGE_AGREEMENT = 0.9
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--threshold", type=float, default=0.8, help="min pass rate per case")
+    parser.add_argument("--case", action="append", help="run only these case ids")
+    parser.add_argument("--calibrate", action="store_true", help="validate the judge before the evals")
+    parser.add_argument("--no-judge", action="store_true", help="deterministic checks only")
+    parser.add_argument("--out", default="reports/latest.md")
+    args = parser.parse_args()
+
+    client = ClaudeClient()
+    cases = load_yaml("cases.yaml")
+    if args.case:
+        cases = [c for c in cases if c["id"] in args.case]
+
+    calibration = None
+    if args.calibrate:
+        calibration = calibrate_judge(client, load_yaml("cases.yaml"), load_yaml("judge_calibration.yaml"))
+        print(f"Judge agreement with human labels: {calibration.agreement:.0%}")
+        if calibration.agreement < MIN_JUDGE_AGREEMENT:
+            print("Judge is not reliable enough; fix the judge prompt or rubric before trusting the evals.")
+            Path(args.out).parent.mkdir(exist_ok=True)
+            Path(args.out).write_text(render_markdown([], calibration), encoding="utf-8")
+            return 2
+
+    reports = []
+    for case in cases:
+        report = eval_case(client, None if args.no_judge else client, case, args.samples, args.threshold)
+        print(f"{'PASS' if report.passed else 'FAIL'}  {case['id']:<20} {report.pass_rate:.0%}")
+        reports.append(report)
+
+    Path(args.out).parent.mkdir(exist_ok=True)
+    Path(args.out).write_text(render_markdown(reports, calibration), encoding="utf-8")
+    print(f"\nReport written to {args.out}")
+    return 0 if all(r.passed for r in reports) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

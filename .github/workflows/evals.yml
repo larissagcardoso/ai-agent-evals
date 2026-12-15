@@ -1,0 +1,44 @@
+name: evals
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * 1"   # weekly live run, Mondays
+
+jobs:
+  unit-tests:
+    # Fast and free: tests the checks, the judge parser and the runner with fake clients.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -v
+
+  live-evals:
+    # Calls the real Claude API. Runs only on manual trigger or schedule,
+    # and only if the ANTHROPIC_API_KEY secret is configured.
+    needs: unit-tests
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Run evals
+        if: env.ANTHROPIC_API_KEY != ''
+        run: python -m evals.run --calibrate --samples 5
+      - name: Upload report
+        if: always() && env.ANTHROPIC_API_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: reports/latest.md
