@@ -47,9 +47,20 @@ pip install -e ".[dev]"
 # Unit tests: no API key needed (fake clients)
 pytest
 
-# Live evals against the Claude API
+# Live evals against Anthropic
 export ANTHROPIC_API_KEY=...
-python -m evals.run --calibrate            # check the judge, then run every case 5x
+python -m evals.run --provider anthropic --calibrate
+
+# Live evals against OpenAI
+export OPENAI_API_KEY=...
+python -m evals.run --provider openai --agent-model gpt-4o-mini --judge-model gpt-4o-mini --calibrate
+
+# Provider and models can also be set in the environment
+export LLM_PROVIDER=openai
+export AGENT_MODEL=gpt-4o-mini
+export JUDGE_MODEL=gpt-4o-mini
+python -m evals.run --calibrate
+
 python -m evals.run --case damage-complaint --samples 10
 python -m evals.run --no-judge             # deterministic checks only
 ```
@@ -65,7 +76,7 @@ The report is written to `reports/latest.md`. The command exits with a non-zero 
 ## Project layout
 
 ```
-src/booking_agent/   the agent under test + a Claude client and a fake client
+src/booking_agent/   the agent under test + Anthropic, OpenAI and fake clients
 evals/               checks, judge, runner, CLI and the YAML datasets
 tests/               unit tests (no API key needed)
 ```

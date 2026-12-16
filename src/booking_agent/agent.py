@@ -48,8 +48,9 @@ class AgentResult:
 
 
 def run_agent(client: LLMClient, customer_message: str, temperature: float = 1.0) -> AgentResult:
+    model = os.getenv("AGENT_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else AGENT_MODEL)
     raw = client.complete(
-        model=AGENT_MODEL,
+        model=model,
         system=SYSTEM_PROMPT,
         user=customer_message,
         temperature=temperature,

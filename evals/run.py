@@ -8,12 +8,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from booking_agent import ClaudeClient  # noqa: E402
+from booking_agent import create_llm_client  # noqa: E402
 
 from .runner import calibrate_judge, eval_case, load_yaml, render_markdown  # noqa: E402
 
@@ -28,9 +29,20 @@ def main() -> int:
     parser.add_argument("--calibrate", action="store_true", help="validate the judge before the evals")
     parser.add_argument("--no-judge", action="store_true", help="deterministic checks only")
     parser.add_argument("--out", default="reports/latest.md")
+    parser.add_argument("--provider", choices=["anthropic", "openai"],
+                        help="LLM provider (default: LLM_PROVIDER or anthropic)")
+    parser.add_argument("--agent-model", help="model used by the agent")
+    parser.add_argument("--judge-model", help="model used by the judge")
     args = parser.parse_args()
 
-    client = ClaudeClient()
+    if args.provider:
+        os.environ["LLM_PROVIDER"] = args.provider
+    if args.agent_model:
+        os.environ["AGENT_MODEL"] = args.agent_model
+    if args.judge_model:
+        os.environ["JUDGE_MODEL"] = args.judge_model
+
+    client = create_llm_client(args.provider)
     cases = load_yaml("cases.yaml")
     if args.case:
         cases = [c for c in cases if c["id"] in args.case]

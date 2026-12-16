@@ -1,7 +1,8 @@
-"""Thin wrapper around the Claude API so tests can swap in a fake client."""
+"""Thin wrappers around LLM APIs so tests can swap in a fake client."""
 
 from __future__ import annotations
 
+import os
 from typing import Callable, Protocol
 
 
@@ -24,10 +25,41 @@ class ClaudeClient:
             model=model,
             system=system,
             messages=[{"role": "user", "content": user}],
-            temperature=temperature,
             max_tokens=max_tokens,
         )
         return "".join(block.text for block in response.content if block.type == "text")
+
+
+class OpenAIClient:
+    """Real client. Needs OPENAI_API_KEY in the environment."""
+
+    def __init__(self) -> None:
+        import openai  # imported here so unit tests run without the SDK
+
+        self._client = openai.OpenAI()
+
+    def complete(self, *, model: str, system: str, user: str,
+                 temperature: float, max_tokens: int) -> str:
+        response = self._client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        return response.choices[0].message.content or ""
+
+
+def create_llm_client(provider: str | None = None) -> LLMClient:
+    """Create the configured real client or raise for an unknown provider."""
+    selected = (provider or os.getenv("LLM_PROVIDER", "anthropic")).strip().lower()
+    if selected == "anthropic":
+        return ClaudeClient()
+    if selected == "openai":
+        return OpenAIClient()
+    raise ValueError(f"Unsupported LLM provider: {selected}. Use 'anthropic' or 'openai'.")
 
 
 class FakeClient:

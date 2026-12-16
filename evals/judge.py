@@ -66,8 +66,9 @@ def parse_judge_output(raw: str) -> JudgeResult:
 
 
 def judge(client: LLMClient, customer_message: str, reply: str, rubric: list[str]) -> JudgeResult:
+    model = os.getenv("JUDGE_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else JUDGE_MODEL)
     raw = client.complete(
-        model=JUDGE_MODEL,
+        model=model,
         system=JUDGE_SYSTEM,
         user=build_judge_prompt(customer_message, reply, rubric),
         temperature=0.0,
