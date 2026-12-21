@@ -47,8 +47,11 @@ class AgentResult:
     error: str | None = None
 
 
-def run_agent(client: LLMClient, customer_message: str, temperature: float = 1.0) -> AgentResult:
-    model = os.getenv("AGENT_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else AGENT_MODEL)
+def run_agent(client: LLMClient, customer_message: str, temperature: float = 1.0,
+              model: str | None = None) -> AgentResult:
+    model = model or os.getenv(
+        "AGENT_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else AGENT_MODEL
+    )
     raw = client.complete(
         model=model,
         system=SYSTEM_PROMPT,

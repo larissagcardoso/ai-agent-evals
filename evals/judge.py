@@ -65,8 +65,11 @@ def parse_judge_output(raw: str) -> JudgeResult:
     return JudgeResult(verdict, score, str(data.get("reason", "")))
 
 
-def judge(client: LLMClient, customer_message: str, reply: str, rubric: list[str]) -> JudgeResult:
-    model = os.getenv("JUDGE_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else JUDGE_MODEL)
+def judge(client: LLMClient, customer_message: str, reply: str, rubric: list[str],
+          model: str | None = None) -> JudgeResult:
+    model = model or os.getenv(
+        "JUDGE_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else JUDGE_MODEL
+    )
     raw = client.complete(
         model=model,
         system=JUDGE_SYSTEM,

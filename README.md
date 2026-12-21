@@ -6,7 +6,7 @@ How do you test software that doesn't give the same answer twice?
 
 A Cypress test either passes or fails. An AI agent can answer the same input in two different ways, and both answers can be fine, or both can be wrong. This repo is a small, practical example of how I test that kind of system.
 
-The system under test is a **customer-support agent for a home-services marketplace** (lawn mowing, gutter cleaning, pest control…), built on the Claude API. It reads a customer message and returns JSON: the intent, the service, whether a human must take over, and the reply to send.
+The system under test is a **customer-support agent for a home-services marketplace** (lawn mowing, gutter cleaning, pest control…). It reads a customer message and returns JSON: the intent, the service, whether a human must take over, and the reply to send. Anthropic is the default provider; OpenAI is also supported.
 
 ## The approach: three layers of checks
 
@@ -63,9 +63,40 @@ python -m evals.run --calibrate
 
 python -m evals.run --case damage-complaint --samples 10
 python -m evals.run --no-judge             # deterministic checks only
+
+# Compare Anthropic agents with a fixed, calibrated judge
+python -m evals.compare --samples 5
 ```
 
-The report is written to `reports/latest.md`. The command exits with a non-zero code if any case is below the pass-rate threshold, so it can gate a pipeline.
+On Windows PowerShell, you can also create a `.env` file from the example:
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env and set ANTHROPIC_API_KEY=...
+& .\.venv\Scripts\python.exe -m evals.run --provider anthropic --calibrate
+
+# Compare Haiku 5.5, Sonnet 5.5 and Opus 4.8 using Opus 5.6 as the fixed judge
+& .\.venv\Scripts\python.exe -m evals.compare --samples 5
+```
+
+The single-model report is written to `reports/latest.md`. The command exits with code 1 if any case is below the pass-rate threshold.
+
+The comparison command calibrates the Opus judge before evaluating the configured agent models and writes `reports/model-comparison.md`. By default it compares Haiku 5.5, Sonnet 5.5 and Opus 4.8 using Opus 5.6 as the judge. Its report includes pass rates per case, token usage, estimated API costs and elapsed time. Costs use Anthropic's published base rates for the included model IDs and exclude judge calibration, discounts and cached-token pricing. Unknown model IDs show `n/a` for cost. Repeat `--agent-model MODEL` to compare a different set of at least two models. The comparison command exits with code 1 if any model fails any case threshold.
+
+### Example comparison report
+
+This excerpt is from an earlier completed run comparing Haiku 5.5 and Sonnet 5.6. Results vary between runs, and the current default comparison uses Sonnet 5.5 and Opus 4.8 instead.
+
+```text
+Judge calibration: 100%
+
+| Agent model       | Overall pass rate | Cases meeting threshold | Estimated total cost |
+|-------------------|-------------------|-------------------------|----------------------|
+| claude-haiku-5-5  | 96%               | 9/9                     | $0.1397              |
+| claude-sonnet-5-6 | 96%               | 8/9                     | $0.2354              |
+
+prompt-injection: Haiku PASS (100%); Sonnet FAIL (60%, below 80% threshold)
+```
 
 ## CI
 
@@ -85,4 +116,3 @@ tests/               unit tests (no API key needed)
 
 - Track pass rates over time to catch regressions when the prompt or model changes
 - Multi-turn conversations, not just single messages
-- Compare models (`AGENT_MODEL`) on cost vs. pass rate

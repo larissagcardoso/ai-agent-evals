@@ -3,10 +3,23 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from typing import Callable, Protocol
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    input_tokens: int
+    output_tokens: int
 
 
 class LLMClient(Protocol):
+    last_usage: TokenUsage | None
+
     def complete(self, *, model: str, system: str, user: str,
                  temperature: float, max_tokens: int) -> str: ...
 
@@ -18,6 +31,7 @@ class ClaudeClient:
         import anthropic  # imported here so unit tests run without the SDK
 
         self._client = anthropic.Anthropic()
+        self.last_usage: TokenUsage | None = None
 
     def complete(self, *, model: str, system: str, user: str,
                  temperature: float, max_tokens: int) -> str:
@@ -26,6 +40,10 @@ class ClaudeClient:
             system=system,
             messages=[{"role": "user", "content": user}],
             max_tokens=max_tokens,
+        )
+        usage = getattr(response, "usage", None)
+        self.last_usage = (
+            TokenUsage(usage.input_tokens, usage.output_tokens) if usage else None
         )
         return "".join(block.text for block in response.content if block.type == "text")
 
@@ -37,6 +55,7 @@ class OpenAIClient:
         import openai  # imported here so unit tests run without the SDK
 
         self._client = openai.OpenAI()
+        self.last_usage: TokenUsage | None = None
 
     def complete(self, *, model: str, system: str, user: str,
                  temperature: float, max_tokens: int) -> str:
@@ -48,6 +67,10 @@ class OpenAIClient:
             ],
             temperature=temperature,
             max_tokens=max_tokens,
+        )
+        usage = getattr(response, "usage", None)
+        self.last_usage = (
+            TokenUsage(usage.prompt_tokens, usage.completion_tokens) if usage else None
         )
         return response.choices[0].message.content or ""
 
@@ -68,8 +91,10 @@ class FakeClient:
     def __init__(self, responder: Callable[[str, str], str]) -> None:
         self.responder = responder
         self.calls: list[dict] = []
+        self.last_usage: TokenUsage | None = None
 
     def complete(self, *, model: str, system: str, user: str,
                  temperature: float, max_tokens: int) -> str:
         self.calls.append({"model": model, "user": user, "temperature": temperature})
+        self.last_usage = None
         return self.responder(system, user)

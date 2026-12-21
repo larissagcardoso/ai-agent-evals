@@ -1,9 +1,4 @@
-"""CLI: run the live evals against the Claude API.
-
-    python -m evals.run                 # all cases, 5 samples each
-    python -m evals.run --samples 10 --case damage-complaint
-    python -m evals.run --calibrate     # check the judge first
-"""
+"""Run live evals against the configured LLM provider."""
 
 from __future__ import annotations
 
@@ -16,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from booking_agent import create_llm_client  # noqa: E402
 
-from .runner import calibrate_judge, eval_case, load_yaml, render_markdown  # noqa: E402
+from .runner import calibrate_judge, eval_case, load_yaml, render_markdown, select_cases  # noqa: E402
 
 MIN_JUDGE_AGREEMENT = 0.9
 
@@ -35,6 +30,11 @@ def main() -> int:
     parser.add_argument("--judge-model", help="model used by the judge")
     args = parser.parse_args()
 
+    if args.samples < 1:
+        parser.error("--samples must be at least 1")
+    if not 0 <= args.threshold <= 1:
+        parser.error("--threshold must be between 0 and 1")
+
     if args.provider:
         os.environ["LLM_PROVIDER"] = args.provider
     if args.agent_model:
@@ -42,10 +42,11 @@ def main() -> int:
     if args.judge_model:
         os.environ["JUDGE_MODEL"] = args.judge_model
 
+    try:
+        cases = select_cases(load_yaml("cases.yaml"), args.case)
+    except ValueError as exc:
+        parser.error(str(exc))
     client = create_llm_client(args.provider)
-    cases = load_yaml("cases.yaml")
-    if args.case:
-        cases = [c for c in cases if c["id"] in args.case]
 
     calibration = None
     if args.calibrate:

@@ -3,9 +3,21 @@
 import itertools
 import json
 
+import pytest
+
 from booking_agent import FakeClient
 from booking_agent.agent import INTENTS
-from evals.runner import calibrate_judge, eval_case, load_yaml, render_markdown
+from booking_agent.llm import TokenUsage
+from evals.runner import (
+    CaseReport,
+    calibrate_judge,
+    compare_models,
+    eval_case,
+    load_yaml,
+    render_comparison_markdown,
+    render_markdown,
+    select_cases,
+)
 
 CASE = {
     "id": "book-mowing",
@@ -72,7 +84,60 @@ def test_markdown_report_lists_failures():
     assert "| book-mowing | 0% | FAIL |" in md and "no_price_promise" in md
 
 
-# --- the datasets themselves are tested too -------------------------------
+def test_model_comparison_uses_selected_agent_and_judge_models():
+    agent_client = cycling(GOOD)
+    judge_client = cycling(JUDGE_PASS)
+    comparisons = compare_models(
+        agent_client, judge_client, [CASE],
+        ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-4-8"],
+        "claude-opus-5-6", samples=1,
+    )
+
+    assert list(comparisons) == [
+        "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-4-8",
+    ]
+    assert [call["model"] for call in agent_client.calls] == [
+        "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-4-8",
+    ]
+    assert [call["model"] for call in judge_client.calls] == [
+        "claude-opus-5-6", "claude-opus-5-6", "claude-opus-5-6",
+    ]
+    assert all(reports[0].passed for reports in comparisons.values())
+
+
+def test_comparison_report_summarizes_models_cases_and_costs():
+    comparisons = {
+        "claude-haiku-5-5": [CaseReport(
+            "book-mowing",
+            agent_usage=TokenUsage(1_000_000, 1_000_000),
+            judge_usage=TokenUsage(0, 0),
+        )],
+        "claude-sonnet-5-5": [CaseReport("book-mowing")],
+        "claude-opus-4-8": [CaseReport(
+            "book-mowing",
+            agent_usage=TokenUsage(1_000_000, 1_000_000),
+        )],
+    }
+    md = render_comparison_markdown(comparisons, "claude-opus-5-6")
+
+    assert "| Agent model | Overall pass rate | Cases meeting threshold | Agent tokens (in/out) |" in md
+    assert "| book-mowing | 0% FAIL | 0% FAIL | 0% FAIL |" in md
+    assert "$0.6000" in md
+    assert "$30.0000" in md
+    assert "$0.0000" in md
+    assert "Anthropic pricing" in md
+
+
+def test_case_selection_rejects_unknown_ids_instead_of_running_no_evals():
+    cases = [{"id": "known"}]
+    with pytest.raises(ValueError, match="unknown case id"):
+        select_cases(cases, ["unknown"])
+
+
+def test_case_selection_preserves_dataset_order():
+    cases = [{"id": "first"}, {"id": "second"}, {"id": "third"}]
+    assert select_cases(cases, ["third", "first"]) == [cases[0], cases[2]]
+
 
 def test_every_case_is_well_formed():
     cases = load_yaml("cases.yaml")
