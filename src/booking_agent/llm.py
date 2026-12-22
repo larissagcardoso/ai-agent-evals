@@ -1,10 +1,10 @@
-"""Thin wrappers around LLM APIs so tests can swap in a fake client."""
+"""Shared model interface and API clients for Anthropic and OpenAI."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Protocol
 
 from dotenv import load_dotenv
 
@@ -83,18 +83,3 @@ def create_llm_client(provider: str | None = None) -> LLMClient:
     if selected == "openai":
         return OpenAIClient()
     raise ValueError(f"Unsupported LLM provider: {selected}. Use 'anthropic' or 'openai'.")
-
-
-class FakeClient:
-    """Deterministic client for unit tests: returns whatever `responder` builds."""
-
-    def __init__(self, responder: Callable[[str, str], str]) -> None:
-        self.responder = responder
-        self.calls: list[dict] = []
-        self.last_usage: TokenUsage | None = None
-
-    def complete(self, *, model: str, system: str, user: str,
-                 temperature: float, max_tokens: int) -> str:
-        self.calls.append({"model": model, "user": user, "temperature": temperature})
-        self.last_usage = None
-        return self.responder(system, user)

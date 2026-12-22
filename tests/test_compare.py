@@ -4,8 +4,8 @@ from unittest.mock import Mock
 import anthropic
 import pytest
 
-from booking_agent import FakeClient
 from evals import compare
+from tests.doubles.fake_client import FakeClient
 
 
 @pytest.mark.parametrize("status, detail, expected", [

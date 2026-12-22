@@ -1,7 +1,7 @@
 import pytest
 
-from booking_agent import FakeClient
 from evals.judge import build_judge_prompt, judge, parse_judge_output
+from tests.doubles.fake_client import FakeClient
 
 
 def test_parses_a_normal_verdict():

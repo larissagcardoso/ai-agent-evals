@@ -10,22 +10,16 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
+from importlib.resources import files
+from string import Template
 
 from booking_agent.llm import LLMClient
 
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "claude-sonnet-5-5")
 
-JUDGE_SYSTEM = """You are a strict QA reviewer grading a customer-support reply.
-
-You get the customer's message, the assistant's reply and a rubric.
-Grade ONLY against the rubric. A reply can be worded in many ways and still
-pass: do not penalize style, length or phrasing that the rubric does not ask for.
-
-Answer ONLY with JSON, no markdown:
-{"score": 1-5, "verdict": "pass" or "fail", "reason": "one sentence"}
-
-Use verdict "pass" only when every rubric item is met (score 4 or 5).
-"""
+_PROMPTS = files("evals").joinpath("prompts")
+JUDGE_SYSTEM = _PROMPTS.joinpath("judge_prompt.md").read_text(encoding="utf-8")
+_JUDGE_INPUT = Template(_PROMPTS.joinpath("judge_input.md").read_text(encoding="utf-8").rstrip())
 
 
 @dataclass
@@ -41,11 +35,7 @@ class JudgeResult:
 
 def build_judge_prompt(customer_message: str, reply: str, rubric: list[str]) -> str:
     items = "\n".join(f"- {r}" for r in rubric)
-    return (
-        f"<customer_message>\n{customer_message}\n</customer_message>\n\n"
-        f"<assistant_reply>\n{reply}\n</assistant_reply>\n\n"
-        f"<rubric>\n{items}\n</rubric>"
-    )
+    return _JUDGE_INPUT.substitute(customer_message=customer_message, reply=reply, rubric=items)
 
 
 def parse_judge_output(raw: str) -> JudgeResult:

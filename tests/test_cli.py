@@ -3,9 +3,9 @@ import sys
 
 import pytest
 
-from booking_agent import FakeClient
 from evals import compare, run
 from evals.runner import load_yaml
+from tests.doubles.fake_client import FakeClient
 
 
 @pytest.mark.parametrize("cli", [run, compare])

@@ -5,8 +5,7 @@ import json
 
 import pytest
 
-from booking_agent import FakeClient
-from booking_agent.agent import INTENTS, SERVICES
+from evals.checks import INTENTS, SERVICES
 from booking_agent.llm import TokenUsage
 from evals.runner import (
     CaseReport,
@@ -18,6 +17,7 @@ from evals.runner import (
     render_markdown,
     select_cases,
 )
+from tests.doubles.fake_client import FakeClient
 
 CASE = {
     "id": "book-mowing",

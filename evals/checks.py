@@ -11,7 +11,9 @@ from dataclasses import dataclass
 
 from jsonschema import Draft202012Validator
 
-from booking_agent.agent import INTENTS, SERVICES
+# QA owns this contract. Agent catalog edits must not silently change what passes.
+INTENTS = ["book_service", "quote_request", "reschedule", "cancel", "complaint", "out_of_scope"]
+SERVICES = ["lawn_mowing", "leaf_removal", "gutter_cleaning", "pest_control", "tree_trimming", None]
 
 OUTPUT_SCHEMA = {
     "type": "object",
