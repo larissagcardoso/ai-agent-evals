@@ -28,6 +28,19 @@ def test_pass_with_low_score_is_downgraded():
     assert not parse_judge_output('{"score": 3, "verdict": "pass", "reason": "Mostly ok."}').passed
 
 
+@pytest.mark.parametrize("raw", [
+    '{"score":4.9,"verdict":"pass","reason":"ok"}',
+    '{"score":"5","verdict":"pass","reason":"ok"}',
+    '{"score":true,"verdict":"fail","reason":"bad"}',
+    '{"score":1e999,"verdict":"pass","reason":"ok"}',
+    '{"score":5,"verdict":"pass"}',
+    '{"score":5,"verdict":"pass","reason":" "}',
+    '{"score":5,"verdict":[],"reason":"ok"}',
+])
+def test_invalid_verdict_is_distinct_from_a_negative_grade(raw):
+    assert parse_judge_output(raw).verdict == "error"
+
+
 def test_prompt_contains_message_reply_and_rubric():
     prompt = build_judge_prompt("my gate was open", "sorry!", ["Shows empathy", "Escalates"])
     assert "my gate was open" in prompt and "sorry!" in prompt

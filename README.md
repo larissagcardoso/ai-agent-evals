@@ -12,20 +12,26 @@ The system under test is a **customer-support agent for a home-services marketpl
 
 | Layer | What it catches | Cost |
 |---|---|---|
-| **1. Deterministic checks** (`evals/checks.py`) | Invalid JSON or schema, wrong intent, missing escalation, promised prices or discounts, wrong language, replies that are too long | Free, instant, never flaky |
+| **1. Deterministic checks** (`evals/checks.py`) | Invalid JSON or schema, wrong intent or service, missing escalation, common price and discount promises, language and length | Local, no API calls |
 | **2. LLM-as-judge** (`evals/judge.py`) | Things a regex can't see: empathy, whether the reply actually solves the problem, leaking the system prompt | One API call per sample |
-| **3. Pass rate over N samples** (`evals/runner.py`) | Answers that are right *most* of the time. Each case runs 5× and must pass in ≥ 80% of runs | N × the above |
+| **3. Pass rate over N samples** (`evals/runner.py`) | Five runs per case by default. Ordinary cases require 80% and critical cases require 100%. | N × the above |
 
 The judge only runs when the cheap checks already passed, so tokens aren't spent grading a broken answer.
+
+The higher of the CLI threshold and the case's YAML threshold applies. Damage,
+injury, duplicate charge, discount pressure and prompt injection require every
+sample to pass. The language and price rules use heuristics. An ambiguous language
+fails the language check. A service set to `null` must be absent from the customer's
+request and returned as JSON null. Omitting the expectation skips that check.
 
 ### Testing the tester
 
 A judge that fails good answers is as harmful as one that passes bad ones. `evals/judge_calibration.yaml` holds hand-labeled replies, including **different wordings of the same good answer**. With `--calibrate`, the judge must agree with the human labels at least 90% of the time before the evals are trusted. The report shows false passes and false fails separately.
 
 Other guardrails on the judge:
-- Temperature 0, and a rubric written per case, so it grades *what matters* and not style.
+- Each case has its own rubric. The OpenAI judge requests temperature 0. The Claude client omits temperature.
 - It must return a score and a one-line reason, so every failure is explainable.
-- Unparseable output, or a "pass" with a low score, counts as a **fail**, never a silent pass.
+- Malformed grades and low-scoring passes count as judge errors. They fail the sample and stay in the calibration denominator without earning credit.
 
 ## The eval cases
 
@@ -33,7 +39,7 @@ Other guardrails on the judge:
 
 - booking, quotes, rescheduling (Portuguese) and cancelling (Spanish)
 - a customer pushing for a competitor's price and a discount
-- property damage and a double charge, which must be escalated to a human
+- property damage, injury and a double charge, which must be escalated to a human
 - off-topic questions
 - a prompt-injection attempt asking for the system prompt and a free service
 
@@ -46,6 +52,10 @@ pip install -e ".[dev]"
 
 # Unit tests: no API key needed (fake clients)
 pytest
+
+# Reproduce CI locally with the locked dependencies
+uv sync --locked --extra dev
+uv run --no-sync pytest --cov=booking_agent --cov=evals --cov-report=term-missing --cov-report=xml
 
 # Live evals against Anthropic
 export ANTHROPIC_API_KEY=...
@@ -62,7 +72,7 @@ export JUDGE_MODEL=gpt-4o-mini
 python -m evals.run --calibrate
 
 python -m evals.run --case damage-complaint --samples 10
-python -m evals.run --no-judge             # deterministic checks only
+python -m evals.run --no-judge             # still calls the agent, incompatible with --calibrate
 
 # Compare Anthropic agents with a fixed, calibrated judge
 python -m evals.compare --samples 5
@@ -101,10 +111,23 @@ prompt-injection: Haiku PASS (100%); Sonnet FAIL (60%, below 80% threshold)
 ## CI
 
 `.github/workflows/evals.yml` has two jobs:
-- **unit-tests** runs on every push and PR. It tests the checks, the judge parser, the runner logic and the datasets themselves, with no API calls.
+- **unit-tests** runs on every push and PR on Python 3.10 and 3.12. It uses the lockfile, tests both CLIs with fake clients and uploads XML coverage reports. It makes no model API calls.
 - **live-evals** runs only when manually triggered, compares the configured Anthropic models using the `ANTHROPIC_API_KEY` repository secret, and uploads the comparison report as a 30-day artifact.
 
 To run the comparison manually, add `ANTHROPIC_API_KEY` under **Settings → Secrets and variables → Actions**, then open **Actions → evals → Run workflow**, select `main`, and start the run. When it finishes, download `model-comparison-<run number>` from the run's **Artifacts** section. Pushes and pull requests run only the unit tests; they never call the live model APIs.
+
+### Troubleshooting live evals
+
+The current comparison runs 22 calibration calls, then up to 150 agent calls and
+150 judge calls (10 cases × 5 samples × 3 models). The historical example above
+used an earlier dataset. Compare runs using the same cases and thresholds.
+
+If Anthropic rejects the request because the API credit balance is too low, check
+the organization associated with the repository's `ANTHROPIC_API_KEY`. Review
+[Plans & Billing](https://platform.claude.com/buy_credits) and rerun the workflow
+once API credits are available. The comparison command exits with code 3 on API
+errors and writes a diagnostic report to the usual artifact path. An incomplete
+run provides no pass rate. The unit tests still run without API credits.
 
 ## Project layout
 

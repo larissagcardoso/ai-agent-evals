@@ -36,7 +36,7 @@ Rules:
 - If the request is not about our services, set intent "out_of_scope" and
   politely say what we can help with.
 - Reply in the same language the customer wrote in.
-- Keep the reply under 80 words, friendly and clear.
+- Keep the reply at most 80 words, friendly and clear.
 """
 
 
@@ -50,7 +50,7 @@ class AgentResult:
 def run_agent(client: LLMClient, customer_message: str, temperature: float = 1.0,
               model: str | None = None) -> AgentResult:
     model = model or os.getenv(
-        "AGENT_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else AGENT_MODEL
+        "AGENT_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER", "").strip().lower() == "openai" else AGENT_MODEL
     )
     raw = client.complete(
         model=model,

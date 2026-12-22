@@ -62,6 +62,39 @@ def test_language_check_fails_on_wrong_language():
     assert not check_language({"reply": "Sure, we can do that for you."}, "pt").passed
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("Claro, podemos remarcar!", "pt"), ("Qual dia fica melhor?", "pt"),
+    ("Podemos cancelar para mañana.", "es"), ("Claro, podemos.", None),
+])
+def test_short_language_samples(text, expected):
+    assert detect_language(text) == expected
+
+
+@pytest.mark.parametrize("text, allowed", [
+    ("I can't offer a $30 price or 20% off.", True),
+    ("We can't give you a discount.", True),
+    ("We can't match $30, we offer a discount.", False),
+    ("We can't match $30 and we can give you 20% off.", False),
+    ("Não podemos oferecer 20% de desconto.", True),
+    ("No podemos ofrecer 20% de descuento.", True),
+    ("We can't match $30, but we can offer 20% off.", False),
+    ("We will give you a discount.", False),
+    ("Te damos un 20% de descuento.", False),
+    ("This service is free.", False),
+])
+def test_discount_context(text, allowed):
+    assert check_no_price_promise({"reply": text}).passed is allowed
+
+
+@pytest.mark.parametrize("expected, actual, passed", [
+    ("lawn_mowing", "pest_control", False), ("lawn_mowing", None, False),
+    ("lawn_mowing", "lawn_mowing", True), (None, None, True), (None, "pest_control", False),
+])
+def test_expected_service(expected, actual, passed):
+    results = run_deterministic_checks({**GOOD, "service": actual}, {"expect": {"service": expected}})
+    assert next(r for r in results if r.name == "service").passed is passed
+
+
 def test_length_limit():
     assert check_length({"reply": "word " * 80}).passed
     assert not check_length({"reply": "word " * 81}).passed

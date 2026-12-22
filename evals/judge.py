@@ -52,23 +52,23 @@ def parse_judge_output(raw: str) -> JudgeResult:
     text = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     try:
         data = json.loads(text)
-        verdict = str(data["verdict"]).lower()
-        score = int(data["score"])
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-        # An unparseable verdict is a failure of the judge, never a silent pass.
-        return JudgeResult("fail", 0, f"judge returned unparseable output: {raw[:120]!r}")
-    if verdict not in {"pass", "fail"} or not 1 <= score <= 5:
-        return JudgeResult("fail", 0, f"judge returned out-of-range values: {data}")
-    # Guard against a judge that says "pass" with a low score (or the reverse).
+        verdict = data["verdict"]
+        score = data["score"]
+        reason = data["reason"]
+    except (KeyError, TypeError, ValueError):
+        return JudgeResult("error", 0, "Invalid judge JSON or missing required fields")
+    if (verdict not in ("pass", "fail") or type(score) is not int or not 1 <= score <= 5
+            or not isinstance(reason, str) or not reason.strip()):
+        return JudgeResult("error", 0, "Invalid judge verdict, score or reason")
     if verdict == "pass" and score < 4:
-        verdict = "fail"
-    return JudgeResult(verdict, score, str(data.get("reason", "")))
+        return JudgeResult("error", 0, "Passing verdict with score below 4")
+    return JudgeResult(verdict, score, reason.strip())
 
 
 def judge(client: LLMClient, customer_message: str, reply: str, rubric: list[str],
           model: str | None = None) -> JudgeResult:
     model = model or os.getenv(
-        "JUDGE_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER") == "openai" else JUDGE_MODEL
+        "JUDGE_MODEL", "gpt-4o-mini" if os.getenv("LLM_PROVIDER", "").strip().lower() == "openai" else JUDGE_MODEL
     )
     raw = client.complete(
         model=model,

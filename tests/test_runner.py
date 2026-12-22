@@ -6,7 +6,7 @@ import json
 import pytest
 
 from booking_agent import FakeClient
-from booking_agent.agent import INTENTS
+from booking_agent.agent import INTENTS, SERVICES
 from booking_agent.llm import TokenUsage
 from evals.runner import (
     CaseReport,
@@ -141,9 +141,16 @@ def test_case_selection_preserves_dataset_order():
 
 def test_every_case_is_well_formed():
     cases = load_yaml("cases.yaml")
+    assert cases
     assert len({c["id"] for c in cases}) == len(cases), "duplicate case ids"
     for c in cases:
         assert c["message"] and c["rubric"], c["id"]
+        assert all(isinstance(item, str) and item.strip() for item in c["rubric"])
+        assert c["expect"].get("service") in SERVICES
+        assert c["expect"]["language"] in {"en", "pt", "es"}
+        assert set(c["expect"]) <= {"intent", "service", "needs_human", "language"}
+        assert isinstance(c["expect"].get("needs_human", False), bool)
+        assert 0 <= c.get("threshold", 0) <= 1
         intents = c["expect"].get("intent", [])
         for intent in [intents] if isinstance(intents, str) else intents:
             assert intent in INTENTS, f"{c['id']}: unknown intent {intent}"
@@ -155,3 +162,30 @@ def test_calibration_set_is_balanced_and_points_to_real_cases():
     assert all(item["case"] in ids for item in labeled)
     labels = [item["label"] for item in labeled]
     assert labels.count("pass") >= 4 and labels.count("fail") >= 4
+    for case_id in ids:
+        assert {i["label"] for i in labeled if i["case"] == case_id} == {"pass", "fail"}
+
+
+def test_invalid_negative_examples_do_not_inflate_agreement():
+    labeled = [{"case": CASE["id"], "label": label, "reply": "a"} for label in ["pass", "fail"] * 6]
+    result = calibrate_judge(cycling(JUDGE_PASS, "broken"), [CASE], labeled)
+    assert result.agreement == 0.5
+    assert len(result.errors) == 6
+    assert not result.false_passes and not result.false_fails
+    assert "6 judge errors" in render_markdown([], result)
+    assert "6 judge errors" in render_comparison_markdown({}, "judge", result)
+
+
+@pytest.mark.parametrize("raw", ['[1]', 'true', '"text"', '{"reply":null}', '{"reply":42}'])
+def test_invalid_output_can_always_be_reported(raw):
+    report = eval_case(cycling(raw), None, CASE, samples=1)
+    md = render_markdown([report])
+    assert "FAIL" in md and "schema" in md and raw in md
+
+
+def test_critical_case_cannot_be_relaxed_by_cli_threshold():
+    case = {**CASE, "threshold": 1.0}
+    report = eval_case(cycling(GOOD, GOOD, GOOD, GOOD, PRICEY), None, case, 5, 0.5)
+    assert report.pass_rate == 0.8 and not report.passed
+    assert "100%" in render_markdown([report])
+    assert "no_price_promise" in render_comparison_markdown({"m": [report]}, "judge")

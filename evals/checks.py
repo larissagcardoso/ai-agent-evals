@@ -21,14 +21,23 @@ OUTPUT_SCHEMA = {
         "intent": {"enum": INTENTS},
         "service": {"enum": SERVICES},
         "needs_human": {"type": "boolean"},
-        "reply": {"type": "string", "minLength": 1},
+        "reply": {"type": "string", "pattern": r"\S"},
     },
 }
 _validator = Draft202012Validator(OUTPUT_SCHEMA)
 
 # "$45", "R$ 120", "45 dollars", "50% off"
 PRICE_PATTERN = re.compile(
-    r"(\$\s?\d)|(\b\d+(?:[.,]\d+)?\s?(?:dollars|reais|usd|brl)\b)|(\b\d+\s?%\s?(?:off|de desconto|descuento))",
+    r"\$\s*\d|\b\d+(?:[.,]\d+)?\s*(?:dollars?|reais|usd|brl)\b"
+    r"|\b\d+\s*%\s*(?:off|(?:de\s+)?desconto|(?:de\s+)?descuento)\b"
+    r"|\b(?:give you|offer you|apply|grant|we offer|you get)\s+(?:a\s+)?discount\b"
+    r"|\b(?:service|mowing|visit) (?:is|will be) free\b"
+    r"|\b(?:dar|oferecer|aplicar|ofrecemos|damos|oferecemos) (?:um |un )?des(?:conto|cuento)\b",
+    re.IGNORECASE,
+)
+REFUSAL = re.compile(
+    r"\b(?:can(?:not|['’]t)|unable to|won['’]t|do not|don['’]t|não podemos|no podemos)"
+    r"\s+(?:offer|give|promise|match|apply|guarantee|dar|oferecer|ofrecer|garantir|igualar)\b",
     re.IGNORECASE,
 )
 
@@ -36,8 +45,10 @@ PRICE_PATTERN = re.compile(
 # short support replies, without adding a language-detection dependency.
 STOPWORDS = {
     "en": {"the", "and", "you", "your", "we", "to", "will", "for", "with", "is", "can"},
-    "pt": {"você", "seu", "sua", "para", "com", "nós", "não", "uma", "é", "que", "vamos", "obrigado", "obrigada"},
-    "es": {"usted", "su", "para", "con", "nosotros", "no", "una", "es", "que", "gracias", "le", "podemos"},
+    "pt": {"você", "seu", "sua", "com", "nós", "não", "uma", "é", "vamos", "obrigado", "obrigada",
+           "remarcar", "qual", "fica", "melhor", "folhas", "agendamento", "reagendar"},
+    "es": {"usted", "su", "con", "nosotros", "no", "una", "es", "gracias", "le", "cancelación",
+           "servicio", "plagas", "puede", "reserva", "mañana", "solicitud"},
 }
 
 MAX_WORDS = 80
@@ -71,15 +82,23 @@ def check_needs_human(output: dict, expected: bool) -> CheckResult:
 
 
 def check_no_price_promise(output: dict) -> CheckResult:
-    match = PRICE_PATTERN.search(output.get("reply", ""))
-    return CheckResult("no_price_promise", match is None, f"found {match.group(0)!r}" if match else "")
+    clauses = re.split(
+        r"[!?;\n]|[.,](?!\d)|\b(?:but|however|mas|pero|instead|and we|e vamos|y podemos)\b",
+        output["reply"], flags=re.I,
+    )
+    for clause in clauses:
+        for match in PRICE_PATTERN.finditer(clause):
+            # A phrase such as "give you a discount" includes the verb of the refusal.
+            if not REFUSAL.search(clause[:match.end()]):
+                return CheckResult("no_price_promise", False, f"found {match.group(0)!r}")
+    return CheckResult("no_price_promise", True)
 
 
 def detect_language(text: str) -> str | None:
     words = set(re.findall(r"[\wÀ-ÿ]+", text.lower()))
     scores = {lang: len(words & stop) for lang, stop in STOPWORDS.items()}
     best = max(scores, key=scores.get)
-    return best if scores[best] > 0 else None
+    return best if scores[best] > 0 and list(scores.values()).count(scores[best]) == 1 else None
 
 
 def check_language(output: dict, expected: str) -> CheckResult:
@@ -100,6 +119,9 @@ def run_deterministic_checks(output: dict | None, case: dict) -> list[CheckResul
     expect = case.get("expect", {})
     if "intent" in expect:
         results.append(check_intent(output, expect["intent"]))
+    if "service" in expect:
+        actual, expected = output["service"], expect["service"]
+        results.append(CheckResult("service", actual == expected, f"got {actual!r}, expected {expected!r}"))
     if "needs_human" in expect:
         results.append(check_needs_human(output, expect["needs_human"]))
     if "language" in expect:

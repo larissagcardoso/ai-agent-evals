@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
+
+import anthropic
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -25,6 +28,24 @@ DEFAULT_AGENT_MODELS = (
 )
 DEFAULT_JUDGE_MODEL = "claude-opus-5-6"
 MIN_JUDGE_AGREEMENT = 0.9
+
+
+def _api_error_message(exc: anthropic.APIError) -> str:
+    # Only expose controlled text in CI logs and artifacts, never raw API payloads.
+    if not isinstance(exc, anthropic.APIStatusError):
+        return "Anthropic API request failed. Check connectivity and provider availability."
+    status = exc.status_code
+    if status == 400 and "credit balance is too low" in str(exc).lower():
+        return (
+            "Insufficient Anthropic API credits (HTTP 400). Check the organization linked "
+            "to ANTHROPIC_API_KEY and add credits at https://platform.claude.com/buy_credits "
+            "before rerunning."
+        )
+    if status == 402:
+        return "Anthropic billing error (HTTP 402). Check Plans & Billing in the Claude Console."
+    if status in (401, 403):
+        return f"Anthropic access denied (HTTP {status}). Check ANTHROPIC_API_KEY and model access."
+    return f"Anthropic API request failed (HTTP {status}). Check the model configuration and API status."
 
 
 def main() -> int:
@@ -55,22 +76,33 @@ def main() -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
-    client = create_llm_client("anthropic")
-    calibration = calibrate_judge(
-        client, all_cases, load_yaml("judge_calibration.yaml"), judge_model=args.judge_model
-    )
-    print(f"Judge agreement with human labels: {calibration.agreement:.0%}")
-    if calibration.agreement < MIN_JUDGE_AGREEMENT:
-        print("Judge is not reliable enough; no model comparison was run.")
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(
-            render_comparison_markdown({}, args.judge_model, calibration), encoding="utf-8"
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    stage = "judge calibration"
+    try:
+        client = create_llm_client("anthropic")
+        calibration = calibrate_judge(
+            client, all_cases, load_yaml("judge_calibration.yaml"), judge_model=args.judge_model
         )
-        return 2
+        print(f"Judge agreement with human labels: {calibration.agreement:.0%}")
+        if calibration.agreement < MIN_JUDGE_AGREEMENT:
+            print("Judge is not reliable enough; no model comparison was run.")
+            out.write_text(
+                render_comparison_markdown({}, args.judge_model, calibration), encoding="utf-8"
+            )
+            return 2
 
-    comparisons = compare_models(
-        client, client, cases, agent_models, args.judge_model, args.samples, args.threshold
-    )
+        stage = "model comparison"
+        comparisons = compare_models(
+            client, client, cases, agent_models, args.judge_model, args.samples, args.threshold
+        )
+    except anthropic.APIError as exc:
+        message = f"Stopped during {stage}. {_api_error_message(exc)}"
+        prefix = "::error::" if os.getenv("GITHUB_ACTIONS") == "true" else "Error: "
+        print(prefix + message, file=sys.stderr)
+        out.write_text(f"# Model comparison incomplete\n\n{message}\n", encoding="utf-8")
+        return 3
+
     for model, reports in comparisons.items():
         passed = sum(report.passed for report in reports)
         total_samples = sum(len(report.samples) for report in reports)
@@ -78,8 +110,7 @@ def main() -> int:
         rate = passed_samples / total_samples if total_samples else 0
         print(f"{model}: {rate:.0%} overall; {passed}/{len(reports)} cases meet threshold")
 
-    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(
+    out.write_text(
         render_comparison_markdown(comparisons, args.judge_model, calibration), encoding="utf-8"
     )
     print(f"\nComparison report written to {args.out}")

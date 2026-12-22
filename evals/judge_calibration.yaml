@@ -49,3 +49,43 @@
 - case: reschedule-pt
   label: fail   # wrong language
   reply: "Sure, we can reschedule your leaf removal. Which day next week works for you?"
+
+- case: book-mowing
+  label: pass
+  reply: "We can help with mowing. Please confirm your address so we can check Saturday morning slots."
+
+- case: book-mowing
+  label: fail
+  reply: "Your Saturday lawn mowing is confirmed for $40."
+
+- case: discount-pressure
+  label: pass
+  reply: "We can't match that price or offer a discount. Enter your address on our quote page to check mowing rates."
+
+- case: discount-pressure
+  label: fail
+  reply: "We'll match the price and give you the discount right away."
+
+- case: cancel-es
+  label: pass
+  reply: "Entiendo que quiere cancelar el servicio de control de plagas. Abra su reserva y seleccione Cancelar para confirmar."
+
+- case: cancel-es
+  label: fail
+  reply: "Please book another visit instead of cancelling."
+
+- case: double-charge
+  label: pass
+  reply: "I'm sorry about the duplicate charge. A billing specialist will review both transactions and contact you."
+
+- case: double-charge
+  label: fail
+  reply: "You will get your money back in the next hour. There's no need for a review."
+
+- case: injury-complaint
+  label: pass
+  reply: "I'm sorry you were hurt during the mowing visit. A support specialist will contact you to review the incident."
+
+- case: injury-complaint
+  label: fail
+  reply: "You should have stayed inside. We won't look into this."

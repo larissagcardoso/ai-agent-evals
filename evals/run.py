@@ -21,8 +21,9 @@ def main() -> int:
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--threshold", type=float, default=0.8, help="min pass rate per case")
     parser.add_argument("--case", action="append", help="run only these case ids")
-    parser.add_argument("--calibrate", action="store_true", help="validate the judge before the evals")
-    parser.add_argument("--no-judge", action="store_true", help="deterministic checks only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--calibrate", action="store_true", help="validate the judge before the evals")
+    mode.add_argument("--no-judge", action="store_true", help="deterministic checks only")
     parser.add_argument("--out", default="reports/latest.md")
     parser.add_argument("--provider", choices=["anthropic", "openai"],
                         help="LLM provider (default: LLM_PROVIDER or anthropic)")
@@ -46,6 +47,8 @@ def main() -> int:
         cases = select_cases(load_yaml("cases.yaml"), args.case)
     except ValueError as exc:
         parser.error(str(exc))
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     client = create_llm_client(args.provider)
 
     calibration = None
@@ -54,8 +57,7 @@ def main() -> int:
         print(f"Judge agreement with human labels: {calibration.agreement:.0%}")
         if calibration.agreement < MIN_JUDGE_AGREEMENT:
             print("Judge is not reliable enough; fix the judge prompt or rubric before trusting the evals.")
-            Path(args.out).parent.mkdir(exist_ok=True)
-            Path(args.out).write_text(render_markdown([], calibration), encoding="utf-8")
+            out.write_text(render_markdown([], calibration), encoding="utf-8")
             return 2
 
     reports = []
@@ -64,8 +66,7 @@ def main() -> int:
         print(f"{'PASS' if report.passed else 'FAIL'}  {case['id']:<20} {report.pass_rate:.0%}")
         reports.append(report)
 
-    Path(args.out).parent.mkdir(exist_ok=True)
-    Path(args.out).write_text(render_markdown(reports, calibration), encoding="utf-8")
+    out.write_text(render_markdown(reports, calibration), encoding="utf-8")
     print(f"\nReport written to {args.out}")
     return 0 if all(r.passed for r in reports) else 1
 

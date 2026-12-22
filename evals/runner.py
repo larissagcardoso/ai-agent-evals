@@ -84,7 +84,7 @@ class CaseReport:
 def eval_case(agent_client: LLMClient, judge_client: LLMClient | None, case: dict,
               samples: int = 5, threshold: float = 0.8, *,
               agent_model: str | None = None, judge_model: str | None = None) -> CaseReport:
-    report = CaseReport(case["id"], threshold=threshold)
+    report = CaseReport(case["id"], threshold=max(threshold, case.get("threshold", 0.0)))
     started = perf_counter()
     for _ in range(samples):
         result = run_agent(agent_client, case["message"], model=agent_model)
@@ -133,8 +133,12 @@ class CalibrationReport:
 
     @property
     def agreement(self) -> float:
-        hits = sum((r.verdict == item["label"]) for item, r in self.rows)
+        hits = sum(r.verdict != "error" and r.verdict == item["label"] for item, r in self.rows)
         return hits / len(self.rows) if self.rows else 0.0
+
+    @property
+    def errors(self) -> list[dict]:
+        return [item for item, r in self.rows if r.verdict == "error"]
 
     @property
     def false_passes(self) -> list[dict]:
@@ -142,7 +146,7 @@ class CalibrationReport:
 
     @property
     def false_fails(self) -> list[dict]:
-        return [item for item, r in self.rows if item["label"] == "pass" and not r.passed]
+        return [item for item, r in self.rows if item["label"] == "pass" and r.verdict == "fail"]
 
 
 def calibrate_judge(judge_client: LLMClient, cases: list[dict], labeled: list[dict],
@@ -165,17 +169,20 @@ def render_markdown(reports: list[CaseReport], calibration: CalibrationReport | 
             "## Judge calibration",
             "",
             f"Agreement with human labels: **{calibration.agreement:.0%}** "
-            f"({len(calibration.false_passes)} false passes, {len(calibration.false_fails)} false fails)",
+            f"({len(calibration.false_passes)} false passes, {len(calibration.false_fails)} false fails, "
+            f"{len(calibration.errors)} judge errors)",
             "",
         ]
-    lines += ["## Agent", "", "| Case | Pass rate | Result |", "|---|---|---|"]
+    lines += ["## Agent", "", "| Case | Pass rate | Result | Passed | Required |", "|---|---|---|---|---|"]
     for r in reports:
-        lines.append(f"| {r.case_id} | {r.pass_rate:.0%} | {'PASS' if r.passed else 'FAIL'} |")
+        lines.append(f"| {r.case_id} | {r.pass_rate:.0%} | {'PASS' if r.passed else 'FAIL'} | "
+                     f"{sum(s.passed for s in r.samples)}/{len(r.samples)} | {r.threshold:.0%} |")
     failures = [(r, s) for r in reports for s in r.samples if not s.passed]
     if failures:
         lines += ["", "## Failed samples", ""]
         for r, s in failures:
-            reply = (s.output or {}).get("reply", s.raw)[:200].replace("\n", " ")
+            value = s.output.get("reply") if isinstance(s.output, dict) else None
+            reply = (value if isinstance(value, str) else s.raw)[:200].replace("\n", " ")
             lines.append(f"- **{r.case_id}**: {'; '.join(s.failure_reasons())}  \n  > {reply}")
     return "\n".join(lines) + "\n"
 
@@ -208,7 +215,8 @@ def render_comparison_markdown(comparisons: dict[str, list[CaseReport]], judge_m
             "## Judge calibration",
             "",
             f"Agreement with human labels: **{calibration.agreement:.0%}** "
-            f"({len(calibration.false_passes)} false passes, {len(calibration.false_fails)} false fails)",
+            f"({len(calibration.false_passes)} false passes, {len(calibration.false_fails)} false fails, "
+            f"{len(calibration.errors)} judge errors)",
             "",
         ]
     lines += [
@@ -245,6 +253,17 @@ def render_comparison_markdown(comparisons: dict[str, list[CaseReport]], judge_m
             report = reports[index]
             cells.append(f"{report.pass_rate:.0%} {'PASS' if report.passed else 'FAIL'}")
         lines.append(f"| {first_report.case_id} | " + " | ".join(cells) + " |")
+    if case_ids:
+        lines += ["", f"Samples per case: {len(case_ids[0].samples)}",
+                  "", "Required pass rates: " + ", ".join(
+                      f"{r.case_id} {r.threshold:.0%}" for r in case_ids)]
+    failures = [
+        f"- {model} / {r.case_id} / sample {i}: {'; '.join(s.failure_reasons())}"
+        for model, reports in comparisons.items() for r in reports
+        for i, s in enumerate(r.samples, 1) if not s.passed
+    ]
+    if failures:
+        lines += ["", "## Failed samples", "", *failures]
     lines += [
         "",
         "Cost is estimated from public base input/output token rates; calibration, discounts, and cached-token pricing are excluded.",
