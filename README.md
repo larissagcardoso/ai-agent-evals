@@ -102,7 +102,9 @@ prompt-injection: Haiku PASS (100%); Sonnet FAIL (60%, below 80% threshold)
 
 `.github/workflows/evals.yml` has two jobs:
 - **unit-tests** runs on every push and PR. It tests the checks, the judge parser, the runner logic and the datasets themselves, with no API calls.
-- **live-evals** runs weekly or on manual trigger, using the `ANTHROPIC_API_KEY` repository secret, and uploads the report as an artifact.
+- **live-evals** runs only when manually triggered, compares the configured Anthropic models using the `ANTHROPIC_API_KEY` repository secret, and uploads the comparison report as a 30-day artifact.
+
+To run the comparison manually, add `ANTHROPIC_API_KEY` under **Settings → Secrets and variables → Actions**, then open **Actions → evals → Run workflow**, select `main`, and start the run. When it finishes, download `model-comparison-<run number>` from the run's **Artifacts** section. Pushes and pull requests run only the unit tests; they never call the live model APIs.
 
 ## Project layout
 

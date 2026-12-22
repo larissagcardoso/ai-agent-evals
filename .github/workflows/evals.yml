@@ -4,8 +4,6 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "17 9 * * 1"   # weekly live run, Mondays
 
 jobs:
   unit-tests:
@@ -20,10 +18,9 @@ jobs:
       - run: pytest -v
 
   live-evals:
-    # Calls the real Claude API. Runs only on manual trigger or schedule,
-    # and only if the ANTHROPIC_API_KEY secret is configured.
+    # Calls the real Anthropic API only when manually triggered.
     needs: unit-tests
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -33,12 +30,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e .
-      - name: Run evals
-        if: env.ANTHROPIC_API_KEY != ''
-        run: python -m evals.run --calibrate --samples 5
-      - name: Upload report
+      - name: Require Anthropic API key
+        if: env.ANTHROPIC_API_KEY == ''
+        run: |
+          echo "::error::Add ANTHROPIC_API_KEY under Settings > Secrets and variables > Actions."
+          exit 1
+      - name: Compare agent models
+        run: python -m evals.compare --samples 5
+      - name: Upload comparison report
         if: always() && env.ANTHROPIC_API_KEY != ''
         uses: actions/upload-artifact@v4
         with:
-          name: eval-report
-          path: reports/latest.md
+          name: model-comparison-${{ github.run_number }}
+          path: reports/model-comparison.md
+          if-no-files-found: warn
+          retention-days: 30
